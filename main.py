@@ -149,3 +149,88 @@ print("Final dec_clean shape:", dec_clean.shape)
 assert len(dec_clean) == 31, "December chart must have exactly 31 rows!"
 dec_clean.to_csv(r"D:\project\frighte rate assesment\artifacte\december_clean.csv", index=False)
 print("Saved december_clean.csv successfully!")
+
+#EDA
+#Single-Feature Distributions (Numeric Columns)
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+sns.set_theme(style="whitegrid")
+
+num_features = ["distance", "weight", "market_index", "quote_signal"]
+
+for col in num_features:
+    plt.figure(figsize=(6, 3.2))
+    sns.histplot(train_clean[col], bins=35, kde=True, color="steelblue")
+    plt.title(f"Univariate Distribution: {col}")
+    plt.xlabel(col)
+    plt.tight_layout()
+    plt.show()
+    break
+#Single-Feature Counts (Categorical & Time Columns)
+# 1. Equipment counts
+print("Equipment value counts:\n", train_clean["equipment"].value_counts())
+
+plt.figure(figsize=(5, 3))
+sns.countplot(data=train_clean, x="equipment", color="teal")
+plt.title("Univariate Count: equipment")
+plt.tight_layout()
+plt.show()
+
+# 2. Day of week counts (0=Mon to 6=Sun)
+print("\nDay of week counts:\n", train_clean["dow"].value_counts().sort_index())
+
+plt.figure(figsize=(6, 3))
+sns.countplot(data=train_clean, x="dow", color="slateblue")
+plt.title("Univariate Count: dow (0=Mon, 6=Sun)")
+plt.tight_layout()
+plt.show()
+
+#Bivariate EDA
+#Categorical & Calendar Features vs. rate_per_mile
+# 1. Equipment vs rate_per_mile
+print("--- Equipment vs Rate per Mile ---")
+print(train_clean.groupby("equipment")["rate_per_mile"].agg(["count", "mean", "median"]).round(3))
+
+plt.figure(figsize=(6, 3.2))
+sns.boxplot(data=train_clean, x="equipment", y="rate_per_mile", palette="Set2")
+plt.title("Bivariate: Equipment vs Rate per Mile")
+plt.tight_layout()
+plt.show()
+
+# 2. Day of Week vs rate_per_mile (0=Mon to 6=Sun)
+print("\n--- Day of Week vs Rate per Mile ---")
+print(train_clean.groupby("dow")["rate_per_mile"].agg(["count", "mean", "median"]).round(3))
+
+plt.figure(figsize=(6, 3.2))
+sns.barplot(data=train_clean, x="dow", y="rate_per_mile", estimator="mean", errorbar=None, color="teal")
+plt.ylim(1.9, 2.35)
+plt.title("Bivariate: Day of Week vs Avg Rate per Mile")
+plt.tight_layout()
+plt.show()
+
+#Numeric Features vs. rate_per_mile
+for col in ["distance", "weight", "market_index", "quote_signal"]:
+    plt.figure(figsize=(6, 3.2))
+    sns.regplot(
+        data=train_clean, x=col, y="rate_per_mile",
+        scatter_kws={"alpha": 0.15, "s": 10},
+        line_kws={"color": "crimson", "linewidth": 2}
+    )
+    plt.title(f"Bivariate: {col} vs rate_per_mile")
+    plt.tight_layout()
+    plt.show()
+    break
+
+#Multivariate EDA
+
+# 1. Numeric correlation matrix
+num_cols = ["distance", "weight", "market_index", "quote_signal", "dow", "posted_rate", "rate_per_mile"]
+corr = train_clean[num_cols].corr()
+
+plt.figure(figsize=(7, 5))
+sns.heatmap(corr, annot=True, fmt=".2f", cmap="coolwarm", center=0)
+plt.title("Multivariate: Correlation Heatmap")
+plt.tight_layout()
+plt.show()
+
