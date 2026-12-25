@@ -381,3 +381,64 @@ print(f"[LightGBM] Val RMSE: ${root_mean_squared_error(y_va_dollars, pred_lgb_do
       f"Val MAE: ${mean_absolute_error(y_va_dollars, pred_lgb_dollars):.2f}")
 print(f"[XGBoost]  Val RMSE: ${root_mean_squared_error(y_va_dollars, pred_xgb_dollars):.2f} | "
       f"Val MAE: ${mean_absolute_error(y_va_dollars, pred_xgb_dollars):.2f}")
+
+#Remove 'month' so tree models generalize smoothly across unseen future months (Sep-Oct & Nov-Dec)
+num_cols_clean = [c for c in num_cols if c != "month"]
+cat_cols_clean = ["equipment", "pickup", "delivery"]  # drop high-cardinality 'lane' to stop bin overfitting
+feat_clean = cat_cols_clean + num_cols_clean
+
+X_tr_c = train_feat.loc[train_mask, feat_clean].copy()
+X_va_c = train_feat.loc[valid_mask, feat_clean].copy()
+for c in cat_cols_clean:
+    X_tr_c[c] = X_tr_c[c].astype("category")
+    X_va_c[c] = X_va_c[c].astype("category")
+
+dist_tr = train_feat.loc[train_mask, "distance"]
+
+# 2. Tuned LightGBM (weighted by distance so splits minimize dollar error)
+lgb_tuned = lgb.LGBMRegressor(
+    n_estimators=1500,
+    learning_rate=0.03,
+    num_leaves=31,
+    min_child_samples=40,
+    subsample=0.8,
+    colsample_bytree=0.8,
+    random_state=42,
+    verbose=-1
+)
+lgb_tuned.fit(
+    X_tr_c, y_tr_rpm,
+    sample_weight=dist_tr,
+    eval_set=[(X_va_c, y_va_rpm)],
+    eval_sample_weight=[dist_va],
+    callbacks=[lgb.early_stopping(50, verbose=False)]
+)
+pred_lgb = lgb_tuned.predict(X_va_c) * dist_va
+
+# 3. Tuned XGBoost
+xgb_tuned = xgb.XGBRegressor(
+    n_estimators=1500,
+    learning_rate=0.03,
+    max_depth=5,
+    min_child_weight=30,
+    subsample=0.8,
+    colsample_bytree=0.8,
+    enable_categorical=True,
+    early_stopping_rounds=50,
+    random_state=42
+)
+xgb_tuned.fit(
+    X_tr_c, y_tr_rpm,
+    sample_weight=dist_tr,
+    eval_set=[(X_va_c, y_va_rpm)],
+    sample_weight_eval_set=[dist_va],
+    verbose=False
+)
+pred_xgb = xgb_tuned.predict(X_va_c) * dist_va
+
+# 4. 50/50 Ensemble Blend
+pred_blend = 0.5 * pred_lgb + 0.5 * pred_xgb
+
+print(f"[Tuned LightGBM] Val RMSE: ${root_mean_squared_error(y_va_dollars, pred_lgb):.2f} | Val MAE: ${mean_absolute_error(y_va_dollars, pred_lgb):.2f}")
+print(f"[Tuned XGBoost]  Val RMSE: ${root_mean_squared_error(y_va_dollars, pred_xgb):.2f} | Val MAE: ${mean_absolute_error(y_va_dollars, pred_xgb):.2f}")
+print(f"[LGB + XGB Blend] Val RMSE: ${root_mean_squared_error(y_va_dollars, pred_blend):.2f} | Val MAE: ${mean_absolute_error(y_va_dollars, pred_blend):.2f}")
