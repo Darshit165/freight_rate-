@@ -58,4 +58,47 @@ print("Saved train_clean.csv successfully!")
 val = pd.read_csv(r"D:\project\frighte rate assesment\data\validation.csv")
 print(val.head())
 val_clean = val.copy()
+print(val_clean.shape)
+print(val_clean.isnull().sum())
+print(val_clean['load_id'].duplicated().sum())
+print(val_clean.describe())
+print(val_clean.info())
+print("\nNegative weights count:", (val_clean["weight"] < 0).sum())
+
+#Date Features & Negative / Missing weight Repair
+#Parse date and extract day of week (0=Monday, 6=Sunday)
+val_clean["date_dt"] = pd.to_datetime(val_clean["date"])
+val_clean["dow"] = val_clean["date_dt"].dt.dayofweek
+
+#Save flags (1 = negative or missing, 0 = normal) BEFORE modifying weight
+val_clean["is_neg_weight"] = (val_clean["weight"] < 0).astype(int)
+val_clean["weight_missing"] = val_clean["weight"].isna().astype(int)
+
+#Fix the 145 sign-flipped negative weights using .abs()
+val_clean["weight"] = val_clean["weight"].abs()
+# Fill the 165 missing weights using equipment medians learned from TRAIN
+equip_medians = train_clean.groupby("equipment")["weight"].median()
+val_clean["weight"] = val_clean["weight"].fillna(
+    val_clean["equipment"].map(equip_medians)
+)
+print("Negative weights left in val:", (val_clean["weight"] < 0).sum())
+print("Missing weights left in val:", val_clean["weight"].isna().sum())
+#Impute Missing market_index (249 Nulls)
+#Save missingness flag (1 = missing, 0 = present)
+val_clean["market_index_missing"] = val_clean["market_index"].isna().astype(int)
+# Fill using same-date median within validation (daily market reading)
+same_date_median_val = val_clean.groupby("date")["market_index"].transform("median")
+val_clean["market_index"] = val_clean["market_index"].fillna(same_date_median_val)
+#Fallback: if any full date had no readings, fill using TRAIN day-of-week medians
+dow_medians = train_clean.groupby("dow")["market_index"].median()
+val_clean["market_index"] = val_clean["market_index"].fillna(
+    val_clean["dow"].map(dow_medians)
+)
+print("Missing market_index left in val:", val_clean["market_index"].isna().sum())
+print("Total remaining nulls in val_clean:", val_clean.isnull().sum().sum())
+print("Final val_clean shape:", val_clean.shape)
+val_clean.to_csv(r"D:\project\frighte rate assesment\artifacte\val_clean.csv", index=False)
+print("Saved val_clean.csv successfully!")
+
+
 
