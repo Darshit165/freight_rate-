@@ -310,3 +310,19 @@ dist_va = train_feat.loc[valid_mask, "distance"]
 print(f"Temporal Train rows (Jan–Aug): {len(X_tr):,}")
 print(f"Temporal Valid rows (Sep–Oct): {len(X_va):,}")
 
+# Baseline Model: Ridge Regression (predicts rate_per_mile, then multiplies by distance)
+preprocessor = ColumnTransformer([
+    ("cat", OneHotEncoder(handle_unknown="ignore"), cat_cols),
+    ("num", StandardScaler(), num_cols)
+])
+
+ridge_pipe = Pipeline([
+    ("prep", preprocessor),
+    ("model", Ridge(alpha=10.0))
+])
+
+ridge_pipe.fit(X_tr, y_tr_rpm)
+pred_va_dollars_ridge = ridge_pipe.predict(X_va) * dist_va
+
+print(f"\n[Baseline - Ridge] Val RMSE: ${root_mean_squared_error(y_va_dollars, pred_va_dollars_ridge):.2f} | "
+      f"Val MAE: ${mean_absolute_error(y_va_dollars, pred_va_dollars_ridge):.2f}")
