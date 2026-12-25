@@ -327,3 +327,57 @@ pred_va_dollars_ridge = ridge_pipe.predict(X_va) * dist_va
 
 print(f"\n[Baseline - Ridge] Val RMSE: ${root_mean_squared_error(y_va_dollars, pred_va_dollars_ridge):.2f} | "
       f"Val MAE: ${mean_absolute_error(y_va_dollars, pred_va_dollars_ridge):.2f}")
+
+#train model with lightgbt and xg boost
+import lightgbm as lgb
+import xgboost as xgb
+from sklearn.metrics import root_mean_squared_error, mean_absolute_error
+
+# Prepare copies with categorical columns marked as 'category' dtype
+X_tr_tree = X_tr.copy()
+X_va_tree = X_va.copy()
+for c in cat_cols:
+    X_tr_tree[c] = X_tr_tree[c].astype("category")
+    # Align validation categories to match the training categories
+    X_va_tree[c] = pd.Categorical(
+        X_va_tree[c],
+        categories=X_tr_tree[c].cat.categories
+    )
+
+# 1. Train LightGBM
+lgb_model = lgb.LGBMRegressor(
+    n_estimators=1000,
+    learning_rate=0.05,
+    num_leaves=63,
+    subsample_for_bin=50000,
+    random_state=42
+)
+lgb_model.fit(
+    X_tr_tree, y_tr_rpm,
+    eval_set=[(X_va_tree, y_va_rpm)],
+    callbacks=[lgb.early_stopping(50, verbose=False)]
+)
+pred_lgb_dollars = lgb_model.predict(X_va_tree) * dist_va
+
+# 2. Train XGBoost
+xgb_model = xgb.XGBRegressor(
+    n_estimators=1000,
+    learning_rate=0.05,
+    max_depth=6,
+    tree_method="hist",
+    enable_categorical=True,
+    early_stopping_rounds=50,
+    random_state=42
+)
+xgb_model.fit(
+    X_tr_tree, y_tr_rpm,
+    eval_set=[(X_va_tree, y_va_rpm)],
+    verbose=False
+)
+pred_xgb_dollars = xgb_model.predict(X_va_tree) * dist_va
+
+#Compare validation scores in actual dollars ($)
+print(f"[LightGBM] Val RMSE: ${root_mean_squared_error(y_va_dollars, pred_lgb_dollars):.2f} | "
+      f"Val MAE: ${mean_absolute_error(y_va_dollars, pred_lgb_dollars):.2f}")
+print(f"[XGBoost]  Val RMSE: ${root_mean_squared_error(y_va_dollars, pred_xgb_dollars):.2f} | "
+      f"Val MAE: ${mean_absolute_error(y_va_dollars, pred_xgb_dollars):.2f}")
