@@ -234,3 +234,79 @@ plt.title("Multivariate: Correlation Heatmap")
 plt.tight_layout()
 plt.show()
 
+# Precompute daily December median quote_signal from val_clean for dec_clean
+dec_daily_qs = val_clean.groupby("date")["quote_signal"].median()
+
+def add_features(df: pd.DataFrame) -> pd.DataFrame:
+    out = df.copy()
+    dt = pd.to_datetime(out["date"])
+
+    # Backfill quote_signal if absent (for december_clean.csv)
+    if "quote_signal" not in out.columns:
+        out["quote_signal"] = out["date"].map(dec_daily_qs).fillna(val_clean["quote_signal"].median())
+
+    # 1. Temporal features
+    out["dow"] = dt.dt.dayofweek
+    out["month"] = dt.dt.month
+    out["day"] = dt.dt.day
+    out["is_weekend"] = out["dow"].isin([5, 6]).astype(int)
+    out["dow_sin"] = np.sin(2 * np.pi * out["dow"] / 7.0)
+    out["dow_cos"] = np.cos(2 * np.pi * out["dow"] / 7.0)
+
+    # 2. Non-linear distance & quote_signal features
+    out["log_distance"] = np.log1p(out["distance"])
+    out["inv_distance"] = 1.0 / out["distance"]
+    out["quote_dev_from_2"] = np.abs(out["quote_signal"] - 2.0)
+    out["market_x_quote"] = out["market_index"] * out["quote_signal"]
+    out["is_heavy_load"] = (out["weight"] >= 40000).astype(int)
+
+    # 3. Geospatial & route geometry features
+    lat1, lon1 = np.radians(out["pickup_lat"]), np.radians(out["pickup_lon"])
+    lat2, lon2 = np.radians(out["delivery_lat"]), np.radians(out["delivery_lon"])
+    dlat, dlon = lat2 - lat1, lon2 - lon1
+
+    a = np.sin(dlat / 2.0) ** 2 + np.cos(lat1) * np.cos(lat2) * np.sin(dlon / 2.0) ** 2
+    haversine_miles = 3958.8 * 2 * np.arcsin(np.sqrt(np.clip(a, 0.0, 1.0)))
+
+    out["haversine_miles"] = haversine_miles
+    out["circuity_ratio"] = out["distance"] / np.maximum(haversine_miles, 1.0)
+    out["delta_lat"] = out["delivery_lat"] - out["pickup_lat"]
+    out["delta_lon"] = out["delivery_lon"] - out["pickup_lon"]
+    out["lane"] = out["pickup"].astype(str) + "_" + out["delivery"].astype(str)
+
+    return out
+
+train_feat = add_features(train_clean)
+val_feat = add_features(val_clean)
+dec_feat = add_features(dec_clean)
+
+print("train_feat:", train_feat.shape, "| Nulls:", train_feat.isnull().sum().sum())
+print("val_feat:  ", val_feat.shape,   "| Nulls:", val_feat.isnull().sum().sum())
+print("dec_feat:  ", dec_feat.shape,   "| Nulls:", dec_feat.isnull().sum().sum())
+
+
+# Select model input features (exclude IDs, raw date string, and target columns)
+cat_cols = ["equipment", "pickup", "delivery", "lane"]
+num_cols = [
+    "pickup_lat", "pickup_lon", "delivery_lat", "delivery_lon",
+    "distance", "log_distance", "inv_distance",
+    "weight", "is_heavy_load", "is_neg_weight", "weight_missing",
+    "market_index", "market_index_missing", "quote_signal", "quote_dev_from_2", "market_x_quote",
+    "dow", "month", "day", "is_weekend", "dow_sin", "dow_cos",
+    "haversine_miles", "circuity_ratio", "delta_lat", "delta_lon"
+]
+feature_cols = cat_cols + num_cols
+print(feature_cols)
+
+#Temporal split: Train = Jan–Aug 2025 | Local Valid = Sep–Oct 2025
+train_mask = train_feat["date"] < "2025-09-01"
+valid_mask = train_feat["date"] >= "2025-09-01"
+
+X_tr, y_tr_rpm = train_feat.loc[train_mask, feature_cols], train_feat.loc[train_mask, "rate_per_mile"]
+X_va, y_va_rpm = train_feat.loc[valid_mask, feature_cols], train_feat.loc[valid_mask, "rate_per_mile"]
+y_va_dollars = train_feat.loc[valid_mask, "posted_rate"]
+dist_va = train_feat.loc[valid_mask, "distance"]
+
+print(f"Temporal Train rows (Jan–Aug): {len(X_tr):,}")
+print(f"Temporal Valid rows (Sep–Oct): {len(X_va):,}")
+
