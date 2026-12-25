@@ -100,5 +100,52 @@ print("Final val_clean shape:", val_clean.shape)
 val_clean.to_csv(r"D:\project\frighte rate assesment\artifacte\val_clean.csv", index=False)
 print("Saved val_clean.csv successfully!")
 
+#CLEAN DECEMBER CHART INPUTS (data/december-chart-inputs.csv)
+# Reason: december-chart-inputs.csv holds 31 fixed-lane rows (Lexington -> Fort Wayne)
+# without lat/lon, market_index, or quote_signal. We backfill coordinates from
+# train_clean and daily market readings from matching December validation dates.
+dec = pd.read_csv("data/december-chart-inputs.csv")
+print(dec.head())
 
+dec_clean = dec.copy()
+print(dec_clean.shape)
+print(dec_clean.isnull().sum())
+print(dec_clean.describe())
+print(dec_clean.info())
+#Backfill Coordinates, Date Features, Weight Flags & Daily
+#Parse date and extract day of week (0=Monday, 6=Sunday)
+dec_clean["date_dt"] = pd.to_datetime(dec_clean["date"])
+dec_clean["dow"] = dec_clean["date_dt"].dt.dayofweek
+#Map exact coordinates for Lexington and Fort Wayne from train_clean
+pickup_coords = train_clean.groupby("pickup")[["pickup_lat", "pickup_lon"]].first().to_dict(orient="index")
+delivery_coords = train_clean.groupby("delivery")[["delivery_lat", "delivery_lon"]].first().to_dict(orient="index")
+dec_clean["pickup_lat"] = dec_clean["pickup"].map(lambda c: pickup_coords[c]["pickup_lat"])
+dec_clean["pickup_lon"] = dec_clean["pickup"].map(lambda c: pickup_coords[c]["pickup_lon"])
+dec_clean["delivery_lat"] = dec_clean["delivery"].map(lambda c: delivery_coords[c]["delivery_lat"])
+dec_clean["delivery_lon"] = dec_clean["delivery"].map(lambda c: delivery_coords[c]["delivery_lon"])
 
+#Add weight cleaning columns to match train_clean & val_clean schema
+dec_clean["is_neg_weight"] = (dec_clean["weight"] < 0).astype(int)
+dec_clean["weight_missing"] = dec_clean["weight"].isna().astype(int)
+dec_clean["weight"] = dec_clean["weight"].abs()
+
+# Fill daily market_index using the matching December 2025 dates from val_clean
+dec_daily_mi = val_clean.groupby("date")["market_index"].median()
+dec_clean["market_index_missing"] = 1
+dec_clean["market_index"] = dec_clean["date"].map(dec_daily_mi)
+
+# Fallback just in case any date were missing
+dow_medians = train_clean.groupby("dow")["market_index"].median()
+dec_clean["market_index"] = dec_clean["market_index"].fillna(dec_clean["dow"].map(dow_medians))
+
+print(dec_clean[["date", "pickup", "delivery", "pickup_lat", "delivery_lat", "market_index"]].head(5))
+
+print(dec_clean.head())
+#Verify Zero Nulls & Save
+# Drop the empty predicted_rate placeholder column before saving features
+dec_clean = dec_clean.drop(columns=["predicted_rate"], errors="ignore")
+print("Remaining nulls in dec_clean:", dec_clean.isnull().sum().sum())
+print("Final dec_clean shape:", dec_clean.shape)
+assert len(dec_clean) == 31, "December chart must have exactly 31 rows!"
+dec_clean.to_csv(r"D:\project\frighte rate assesment\artifacte\december_clean.csv", index=False)
+print("Saved december_clean.csv successfully!")
