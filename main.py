@@ -6,7 +6,7 @@ from sklearn.model_selection import train_test_split
 from sklearn.compose import ColumnTransformer
 from sklearn.preprocessing import StandardScaler, OneHotEncoder
 from sklearn.pipeline import Pipeline
-from sklearn.metrics import mean_squared_error, r2_score,root_mean_squared_error
+from sklearn.metrics import mean_squared_error, r2_score,root_mean_squared_error, mean_absolute_error
 from lightgbm import LGBMRegressor
 from xgboost import XGBRegressor
 
@@ -311,6 +311,7 @@ print(f"Temporal Train rows (Jan–Aug): {len(X_tr):,}")
 print(f"Temporal Valid rows (Sep–Oct): {len(X_va):,}")
 
 # Baseline Model: Ridge Regression (predicts rate_per_mile, then multiplies by distance)
+from sklearn.linear_model import Ridge
 preprocessor = ColumnTransformer([
     ("cat", OneHotEncoder(handle_unknown="ignore"), cat_cols),
     ("num", StandardScaler(), num_cols)
