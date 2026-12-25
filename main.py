@@ -442,3 +442,80 @@ pred_blend = 0.5 * pred_lgb + 0.5 * pred_xgb
 print(f"[Tuned LightGBM] Val RMSE: ${root_mean_squared_error(y_va_dollars, pred_lgb):.2f} | Val MAE: ${mean_absolute_error(y_va_dollars, pred_lgb):.2f}")
 print(f"[Tuned XGBoost]  Val RMSE: ${root_mean_squared_error(y_va_dollars, pred_xgb):.2f} | Val MAE: ${mean_absolute_error(y_va_dollars, pred_xgb):.2f}")
 print(f"[LGB + XGB Blend] Val RMSE: ${root_mean_squared_error(y_va_dollars, pred_blend):.2f} | Val MAE: ${mean_absolute_error(y_va_dollars, pred_blend):.2f}")
+
+#fine tunned with randomized search cv
+#Sort Jan–Aug training data chronologically so TimeSeriesSplit respects time order
+from sklearn.model_selection import RandomizedSearchCV, TimeSeriesSplit
+train_sorted = train_feat.loc[train_mask].sort_values("date")
+X_tr_cv = train_sorted[feature_cols].copy()
+y_tr_cv = train_sorted["rate_per_mile"]
+
+X_va_cv = train_feat.loc[valid_mask, feature_cols].copy()
+for c in cat_cols:
+    X_tr_cv[c] = X_tr_cv[c].astype("category")
+    # Align validation categories to match training categories exactly
+    X_va_cv[c] = pd.Categorical(
+        X_va_cv[c],
+        categories=X_tr_cv[c].cat.categories
+    )
+
+tscv = TimeSeriesSplit(n_splits=4)
+
+# 2. Tune LightGBM with RandomizedSearchCV
+lgb_param_grid = {
+    "n_estimators": [300, 500, 800],
+    "learning_rate": [0.02, 0.03, 0.05],
+    "num_leaves": [31, 63, 95],
+    "min_child_samples": [20, 40, 60],
+    "subsample": [0.8, 1.0],
+    "colsample_bytree": [0.7, 0.85, 1.0],
+    "reg_alpha": [0.0, 0.5, 2.0],
+    "reg_lambda": [0.0, 1.0, 5.0],
+}
+
+lgb_search = RandomizedSearchCV(
+    estimator=lgb.LGBMRegressor(random_state=42, verbose=-1),
+    param_distributions=lgb_param_grid,
+    n_iter=12,
+    scoring="neg_root_mean_squared_error",
+    cv=tscv,
+    random_state=42,
+    n_jobs=-1
+)
+lgb_search.fit(X_tr_cv, y_tr_cv)
+best_lgb = lgb_search.best_estimator_
+pred_lgb_tuned = best_lgb.predict(X_va_cv) * dist_va
+
+# 3. Tune XGBoost with RandomizedSearchCV
+xgb_param_grid = {
+    "n_estimators": [300, 500, 800],
+    "learning_rate": [0.02, 0.03, 0.05],
+    "max_depth": [4, 6, 8],
+    "min_child_weight": [10, 25, 50],
+    "subsample": [0.8, 1.0],
+    "colsample_bytree": [0.7, 0.85, 1.0],
+    "reg_alpha": [0.0, 0.5, 2.0],
+    "reg_lambda": [1.0, 3.0, 10.0],
+}
+
+xgb_search = RandomizedSearchCV(
+    estimator=xgb.XGBRegressor(enable_categorical=True, random_state=42, n_jobs=-1),
+    param_distributions=xgb_param_grid,
+    n_iter=12,
+    scoring="neg_root_mean_squared_error",
+    cv=tscv,
+    random_state=42,
+    n_jobs=1
+)
+xgb_search.fit(X_tr_cv, y_tr_cv)
+best_xgb = xgb_search.best_estimator_
+pred_xgb_tuned = best_xgb.predict(X_va_cv) * dist_va
+
+# 4. Evaluate on held-out Sep–Oct 2025 validation set
+pred_blend_tuned = 0.5 * pred_lgb_tuned + 0.5 * pred_xgb_tuned
+
+print("Best LightGBM params:", lgb_search.best_params_)
+print("Best XGBoost params: ", xgb_search.best_params_)
+print(f"\n[Tuned LightGBM]  Val RMSE: ${root_mean_squared_error(y_va_dollars, pred_lgb_tuned):.2f} | Val MAE: ${mean_absolute_error(y_va_dollars, pred_lgb_tuned):.2f}")
+print(f"[Tuned XGBoost]   Val RMSE: ${root_mean_squared_error(y_va_dollars, pred_xgb_tuned):.2f} | Val MAE: ${mean_absolute_error(y_va_dollars, pred_xgb_tuned):.2f}")
+print(f"[Tuned 50/50 Mix] Val RMSE: ${root_mean_squared_error(y_va_dollars, pred_blend_tuned):.2f} | Val MAE: ${mean_absolute_error(y_va_dollars, pred_blend_tuned):.2f}")
