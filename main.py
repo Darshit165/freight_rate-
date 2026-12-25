@@ -543,4 +543,4 @@ model_bundle = {
 }
 
 joblib.dump(model_bundle, r"D:\project\frighte rate assesment\artifacte\freight_rate_tuned_ensemble.joblib")
-print("\nSaved final tuned 50/50 ensemble to artefacte/freight_rate_tuned_ensemble.joblib")
+print("\nSaved final tuned 50/50 ensemble to artifacte/freight_rate_tuned_ensemble.joblib")
