@@ -519,3 +519,28 @@ print("Best XGBoost params: ", xgb_search.best_params_)
 print(f"\n[Tuned LightGBM]  Val RMSE: ${root_mean_squared_error(y_va_dollars, pred_lgb_tuned):.2f} | Val MAE: ${mean_absolute_error(y_va_dollars, pred_lgb_tuned):.2f}")
 print(f"[Tuned XGBoost]   Val RMSE: ${root_mean_squared_error(y_va_dollars, pred_xgb_tuned):.2f} | Val MAE: ${mean_absolute_error(y_va_dollars, pred_xgb_tuned):.2f}")
 print(f"[Tuned 50/50 Mix] Val RMSE: ${root_mean_squared_error(y_va_dollars, pred_blend_tuned):.2f} | Val MAE: ${mean_absolute_error(y_va_dollars, pred_blend_tuned):.2f}")
+
+#save model 
+import joblib
+
+# ==============================================================================
+# STEP 4: SAVE FINAL TUNED ENSEMBLE (best_lgb + best_xgb) FOR INFERENCE
+# Reason: Serialize the exact best_estimator_ models from RandomizedSearchCV along
+# with feature schema and categorical levels so prediction.py can run standalone
+# inference without retraining.
+# ==============================================================================
+cat_categories = {c: X_tr_cv[c].cat.categories for c in cat_cols}
+
+model_bundle = {
+    "lgb_model": best_lgb,
+    "xgb_model": best_xgb,
+    "cat_cols": cat_cols,
+    "num_cols": num_cols,
+    "feature_cols": feature_cols,
+    "cat_categories": cat_categories,
+    "dec_daily_qs": dec_daily_qs,
+    "fallback_qs": float(val_clean["quote_signal"].median()),
+}
+
+joblib.dump(model_bundle, r"D:\project\frighte rate assesment\artifacte\freight_rate_tuned_ensemble.joblib")
+print("\nSaved final tuned 50/50 ensemble to artefacte/freight_rate_tuned_ensemble.joblib")
